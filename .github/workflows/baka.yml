@@ -37,6 +37,11 @@ on:
         required: false
         type: string
         default: 'Fri Sep 19 06:13:40 UTC 2025'
+      kernel_sub_version:
+        description: '自定义内核子版本号(如填89则内核版本为6.6.89；留空则从源码URL自动提取，保持默认)'
+        required: false
+        type: string
+        default: ''
       version_tag:
         description: '自定义版本标识(留空则使用默认)'
         required: false
@@ -228,6 +233,20 @@ jobs:
             echo "从 URL 提取的内核子版本: $SUB_VER，CCACHE_KEY=$NEW_CCACHE_KEY"
           else
             echo "警告: 未能从 URL 中提取 6.6.x 版本，保留原有 env 默认值"
+          fi
+          # ==========================================================
+
+          # ========== 新增：自定义子版本号覆盖（优先级最高） ==========
+          CUSTOM_SUB_VER="${{ github.event.inputs.kernel_sub_version }}"
+          if [ -n "$CUSTOM_SUB_VER" ]; then
+            if ! echo "$CUSTOM_SUB_VER" | grep -qE '^[0-9]+$'; then
+              echo "::error::kernel_sub_version 必须是纯数字，当前值: $CUSTOM_SUB_VER"
+              exit 1
+            fi
+            echo "使用用户自定义内核子版本号: $CUSTOM_SUB_VER（覆盖自动提取值）"
+            echo "SUB_VERSION=$CUSTOM_SUB_VER" >> $GITHUB_ENV
+            NEW_CCACHE_KEY="ccache-ecsv4-6.6.${CUSTOM_SUB_VER}"
+            echo "CCACHE_KEY=$NEW_CCACHE_KEY" >> $GITHUB_ENV
           fi
           # ==========================================================
           
@@ -1544,6 +1563,16 @@ jobs:
           # 校验通过后清理备份，避免污染源码树和后续打包
           find "$KERNEL_ROOT" -name "*.uidfake.bak" -delete
           echo "UIDfake 补丁应用并清理完成"
+
+      - name: 强制修改内核子版本号
+        if: github.event.inputs.kernel_sub_version != ''
+        run: |
+          cd kernel_workspace/common
+          CUSTOM_SUB_VER="${{ github.event.inputs.kernel_sub_version }}"
+          echo "正在将 Makefile 中 SUBLEVEL 修改为: $CUSTOM_SUB_VER"
+          sed -i "s/^SUBLEVEL = .*/SUBLEVEL = ${CUSTOM_SUB_VER}/" Makefile
+          echo "--- 修改后的 Makefile 版本定义 ---"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)' Makefile
 
       - name: 添加制作名称
         run: |
